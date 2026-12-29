@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What the foliage?</title>
+<link href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#dfe9d8;--ink:#173a28;--card:#fbfdf7;--pop:#c8342b;--ok:#2f7d3b;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#10251a;--ink:#e6f0df;--card:#1b3727;--pop:#ff7a6b;--ok:#7ed488}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Nunito,sans-serif}
+main{max-width:640px;margin:auto;padding:20px 16px 40px}
+h1,h2{font-family:'Bagel Fat One',cursive;font-weight:400;line-height:1.1;margin:.3em 0}
+h1{font-size:clamp(2.4rem,11vw,4rem)}
+button{font:700 1rem Nunito,sans-serif;color:var(--ink);background:var(--card);border:2px solid var(--ink);border-radius:40px 8px;padding:12px 16px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--pop)}
+button:disabled{cursor:default}
+.options{display:grid;gap:10px;margin:16px 0}
+.photos{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+figure{margin:0}
+figure:only-child,figure:nth-child(3):last-child{grid-column:1/-1}
+img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--card)}
+figcaption{font-size:.65rem;opacity:.7;overflow-wrap:anywhere}
+.right{background:var(--ok);color:var(--bg)}
+.wrong{background:var(--pop);color:var(--bg)}
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite"></main>
+<script>
+// Each row: [name shown to player, scientific name used to find photos, category]
+// Wrong answers are always drawn from the same category, so they stay plausible.
+const PLANTS = [
+  ["Red poppy","Papaver rhoeas","flower"],
+  ["Amaryllis","Hippeastrum","flower"],
+  ["Azalea","Rhododendron simsii","flower"],
+  ["Daffodil","Narcissus pseudonarcissus","flower"],
+  ["Bluebell","Hyacinthoides non-scripta","flower"],
+  ["Foxglove","Digitalis purpurea","flower"],
+  ["Snowdrop","Galanthus nivalis","flower"],
+  ["Oxeye daisy","Leucanthemum vulgare","flower"],
+  ["Sunflower","Helianthus annuus","flower"],
+  ["Primrose","Primula vulgaris","flower"],
+  ["Lavender","Lavandula angustifolia","flower"],
+  ["Cornflower","Centaurea cyanus","flower"],
+  ["English elm","Ulmus minor","tree"],
+  ["Maple","Acer","tree"],
+  ["English oak","Quercus robur","tree"],
+  ["Ash","Fraxinus excelsior","tree"],
+  ["Silver birch","Betula pendula","tree"],
+  ["Beech","Fagus sylvatica","tree"],
+  ["Horse chestnut","Aesculus hippocastanum","tree"],
+  ["Weeping willow","Salix babylonica","tree"],
+  ["Yew","Taxus baccata","tree"],
+  ["Holly","Ilex aquifolium","tree"],
+  ["Rowan","Sorbus aucuparia","tree"],
+  ["Ginkgo","Ginkgo biloba","tree"],
+  ["Scots pine","Pinus sylvestris","tree"],
+  ["London plane","Platanus × hispanica","tree"],
+  ["Stinging nettle","Urtica dioica","green"],
+  ["Bracken","Pteridium aquilinum","green"],
+  ["Ivy","Hedera helix","green"],
+  ["Bramble","Rubus fruticosus","green"],
+  ["Cow parsley","Anthriscus sylvestris","green"],
+  ["Giant hogweed","Heracleum mantegazzianum","green"]
+];
+// The bonus round is kept separate so it always comes last.
+const BONUS = ["Magic mushroom (liberty cap)","Psilocybe semilanceata","fungus"];
+const FUNGI = ["Fly agaric","Shaggy ink cap","Chanterelle","Death cap"];
+
+const app = document.getElementById("app");
+const API = "https://api.inaturalist.org/v1/taxa";
+let deck, index, score, bonus;
+
+// Fisher-Yates shuffle on a copy of the list.
+function shuffle(list){
+  const a = [...list];
+  for(let i = a.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// Ask iNaturalist for up to 4 openly licensed photos of one species.
+async function getPhotos(sciName){
+  const search = await (await fetch(API + "?per_page=10&q=" + encodeURIComponent(sciName))).json();
+  // Prefer an exact name match; otherwise take the top result.
+  const taxon = search.results.find(t => t.name === sciName) || search.results[0];
+  const detail = await (await fetch(API + "/" + taxon.id)).json();
+  const photos = detail.results[0].taxon_photos.map(p => p.photo).filter(p => p.license_code);
+  return shuffle(photos.slice(0, 8)).slice(0, 4);
+}
+
+function start(length){
+  deck = shuffle(PLANTS).slice(0, length).concat([BONUS]);
+  index = 0; score = 0; bonus = false;
+  ask();
+}
+
+async function ask(){
+  const [name, sciName, type] = deck[index];
+  const isBonus = index === deck.length - 1;
+  app.innerHTML = "<p>Finding photos…</p>";
+  let photos;
+  try { photos = await getPhotos(sciName); }
+  catch(e){
+    app.innerHTML = `<p>Photos didn't load.</p><p><small>${e.message} (opened from: ${location.protocol}//${location.host})</small></p><button>Try again</button>`;
+    app.querySelector("button").onclick = ask;
+    return;
+  }
+  if(photos.length < 2){ // Each question needs at least 2 pictures.
+    app.innerHTML = "<p>Not enough photos for this one.</p><button>Skip</button>";
+    app.querySelector("button").onclick = () => { deck.splice(index, 1); index < deck.length ? ask() : finish(); };
+    return;
+  }
+  const pool = type === "fungus" ? FUNGI : PLANTS.filter(p => p[2] === type && p[0] !== name).map(p => p[0]);
+  const options = shuffle([name, ...shuffle(pool).slice(0, 3)]);
+
+  app.innerHTML = `<h2>${isBonus ? "Bonus round" : `Question ${index + 1} of ${deck.length - 1}`}</h2>
+    <div class="photos"></div><div class="options"></div>`;
+  for(const p of photos){
+    const fig = document.createElement("figure");
+    const img = new Image();
+    img.src = p.medium_url;
+    img.alt = "Mystery specimen";
+    const cap = document.createElement("figcaption");
+    cap.textContent = p.attribution; // credit is required by the photo licences
+    fig.append(img, cap);
+    app.querySelector(".photos").append(fig);
+  }
+  const box = app.querySelector(".options");
+  for(const option of options){
+    const b = document.createElement("button");
+    b.textContent = option;
+    b.onclick = () => answer(b, name, isBonus);
+    box.append(b);
+  }
+}
+
+function answer(clicked, name, isBonus){
+  const correct = clicked.textContent === name;
+  if(correct) isBonus ? bonus = true : score++;
+  for(const b of app.querySelectorAll(".options button")){
+    b.disabled = true;
+    if(b.textContent === name){ b.className = "right"; b.textContent += " ✓"; }
+  }
+  if(!correct){ clicked.className = "wrong"; clicked.textContent += " ✗"; }
+  const next = document.createElement("button");
+  next.textContent = isBonus ? "See my result" : "Next";
+  next.onclick = () => { index++; index < deck.length ? ask() : finish(); scrollTo(0, 0); };
+  app.append(next);
+}
+
+function finish(){
+  const total = deck.length - 1;
+  const pct = total ? score / total * 100 : 0;
+  // Checked from the top down: the first threshold you reach wins.
+  const verdicts = [
+    [100,"David Atton-tree-borough","Flawless. Truly the root of all knowledge."],
+    [80,"You're leafing the competition behind","Oak-ay, show-off. Kew Gardens would like a word."],
+    [60,"Branching out nicely","Not bad at all. You're growing on us."],
+    [40,"A bit of a sap","You can't see the wood for the trees, but you can at least see some trees."],
+    [20,"Complete plant pot","You don't know your ash from your elbow."],
+    [0,"Absolute compost","Have you considered plastic plants? Be-leaf us, it's safer."]
+  ];
+  const [, title, line] = verdicts.find(v => pct >= v[0]);
+  app.innerHTML = `<h1>${title}</h1><p>${line}</p><h2>${score} / ${total}</h2>
+    <p>${bonus ? "Bonus bagged. You're clearly a fun-gi." : "Bonus missed. Not mush-room for improvement… actually, loads."}</p>
+    <button>Play again</button>`;
+  app.querySelector("button").onclick = home;
+}
+
+function home(){
+  app.innerHTML = `<h1>What the foliage?</h1><p>Name the plant from the photos. How long can you last in the undergrowth?</p><div class="options"></div>`;
+  for(const [label, length] of [["Quick sprout: 10 questions",10],["Full bloom: 20 questions",20],[`The whole forest: ${PLANTS.length} questions`,PLANTS.length]]){
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => start(length);
+    app.querySelector(".options").append(b);
+  }
+}
+home();
+</script>
+</body>
+</html>
