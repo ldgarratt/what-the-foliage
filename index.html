@@ -83,14 +83,67 @@ function shuffle(list){
   return a;
 }
 
-// Ask iNaturalist for up to 4 openly licensed photos of one species.
+// Photo IDs rejected in review mode (add ?review to the web address).
+const BLOCKED = new Set([]);
+// Only Creative Commons or public domain photos, never "all rights reserved".
+const usable = p => p && /^(cc|pd)/.test(p.license_code || "") && !BLOCKED.has(p.id);
+const clean = text => text.replace("× ", "");
+
+async function getJSON(url){
+  const reply = await fetch(url);
+  if(!reply.ok) throw new Error("iNaturalist error " + reply.status);
+  return reply.json();
+}
+
+// Returns every usable photo we can find for one species.
+async function findPhotos(sciName){
+  const search = await getJSON(API + "?per_page=30&q=" + encodeURIComponent(clean(sciName)));
+  // Exact matches only: guessing the top result could show the wrong plant.
+  const taxon = search.results.find(t => [t.name, t.matched_term].some(n => n && clean(n) === clean(sciName)));
+  if(!taxon) return [];
+  const detail = await getJSON(API + "/" + taxon.id);
+  const photos = detail.results[0].taxon_photos.map(t => t.photo).filter(usable);
+  if(photos.length < 4){
+    // Top up with community-confirmed ("research grade") sightings.
+    const seen = await getJSON("https://api.inaturalist.org/v1/observations?quality_grade=research&photo_license=cc0,cc-by,cc-by-nc&order_by=votes&per_page=12&taxon_id=" + taxon.id);
+    for(const o of seen.results){
+      const p = o.photos[0];
+      if(usable(p) && !photos.some(q => q.id === p.id))
+        photos.push({...p, medium_url: p.url.replace("square", "medium")});
+    }
+  }
+  return photos;
+}
+
 async function getPhotos(sciName){
-  const search = await (await fetch(API + "?per_page=10&q=" + encodeURIComponent(sciName))).json();
-  // Prefer an exact name match; otherwise take the top result.
-  const taxon = search.results.find(t => t.name === sciName) || search.results[0];
-  const detail = await (await fetch(API + "/" + taxon.id)).json();
-  const photos = detail.results[0].taxon_photos.map(p => p.photo).filter(p => p.license_code);
-  return shuffle(photos.slice(0, 8)).slice(0, 4);
+  return shuffle((await findPhotos(sciName)).slice(0, 8)).slice(0, 4);
+}
+
+// Review mode: see every photo the quiz can use and tap the bad ones.
+async function review(){
+  app.innerHTML = `<h2>Photo check</h2><p>Tap any wrong or unclear photo, then copy the list and send it back.</p><button>Copy list</button><p id="ids"></p>`;
+  const bad = new Set(), ids = app.querySelector("#ids");
+  app.querySelector("button").onclick = () => navigator.clipboard.writeText([...bad].join(", "));
+  for(const [name, sciName] of [...PLANTS, BONUS]){
+    const title = document.createElement("h2"), grid = document.createElement("div");
+    title.textContent = name; grid.className = "photos";
+    app.append(title, grid);
+    try {
+      const photos = (await findPhotos(sciName)).slice(0, 8);
+      if(photos.length < 2) title.textContent += " (not enough photos)";
+      for(const p of photos){
+        const img = new Image();
+        img.src = p.medium_url; img.alt = name;
+        img.onclick = () => {
+          bad.has(p.id) ? bad.delete(p.id) : bad.add(p.id);
+          img.style.opacity = bad.has(p.id) ? .2 : 1;
+          ids.textContent = [...bad].join(", ");
+        };
+        grid.append(img);
+      }
+    } catch(e){ title.textContent += " (failed to load: " + e.message + ")"; }
+    await new Promise(done => setTimeout(done, 1500)); // stay within iNaturalist's rate limit
+  }
 }
 
 function start(length){
@@ -101,7 +154,7 @@ function start(length){
 
 async function ask(){
   const [name, sciName, type] = deck[index];
-  const isBonus = index === deck.length - 1;
+  const isBonus = deck[index] === BONUS;
   app.innerHTML = "<p>Finding photos…</p>";
   let photos;
   try { photos = await getPhotos(sciName); }
@@ -110,10 +163,9 @@ async function ask(){
     app.querySelector("button").onclick = ask;
     return;
   }
-  if(photos.length < 2){ // Each question needs at least 2 pictures.
-    app.innerHTML = "<p>Not enough photos for this one.</p><button>Skip</button>";
-    app.querySelector("button").onclick = () => { deck.splice(index, 1); index < deck.length ? ask() : finish(); };
-    return;
+  if(photos.length < 2){ // Drop this question and move straight on.
+    deck.splice(index, 1);
+    return index < deck.length ? ask() : finish();
   }
   const pool = type === "fungus" ? FUNGI : PLANTS.filter(p => p[2] === type && p[0] !== name).map(p => p[0]);
   const options = shuffle([name, ...shuffle(pool).slice(0, 3)]);
@@ -126,7 +178,8 @@ async function ask(){
     img.src = p.medium_url;
     img.alt = "Mystery specimen";
     const cap = document.createElement("figcaption");
-    cap.textContent = p.attribution; // credit is required by the photo licences
+    cap.textContent = p.attribution;
+    cap.hidden = true;
     fig.append(img, cap);
     app.querySelector(".photos").append(fig);
   }
@@ -151,10 +204,14 @@ function answer(clicked, name, isBonus){
   next.textContent = isBonus ? "See my result" : "Next";
   next.onclick = () => { index++; index < deck.length ? ask() : finish(); scrollTo(0, 0); };
   app.append(next);
+  const credits = document.createElement("button");
+  credits.textContent = "Photo credits";
+  credits.onclick = () => app.querySelectorAll("figcaption").forEach(c => c.hidden = !c.hidden);
+  app.append(" ", credits);
 }
 
 function finish(){
-  const total = deck.length - 1;
+  const total = deck.filter(q => q !== BONUS).length;
   const pct = total ? score / total * 100 : 0;
   // Checked from the top down: the first threshold you reach wins.
   const verdicts = [
@@ -181,7 +238,7 @@ function home(){
     app.querySelector(".options").append(b);
   }
 }
-home();
+location.search === "?review" ? review() : home();
 </script>
 </body>
 </html>
