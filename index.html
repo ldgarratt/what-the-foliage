@@ -70,7 +70,6 @@ const BONUS = ["Magic mushroom (liberty cap)","Psilocybe semilanceata","fungus"]
 const FUNGI = ["Fly agaric","Shaggy ink cap","Chanterelle","Death cap"];
 
 const app = document.getElementById("app");
-const API = "https://api.inaturalist.org/v1/taxa";
 let deck, index, score, bonus;
 
 // Fisher-Yates shuffle on a copy of the list.
@@ -83,68 +82,8 @@ function shuffle(list){
   return a;
 }
 
-// Photo IDs rejected in review mode (add ?review to the web address).
-const BLOCKED = new Set([]);
-// Only Creative Commons or public domain photos, never "all rights reserved".
-const usable = p => p && /^(cc|pd)/.test(p.license_code || "") && !BLOCKED.has(p.id);
-const clean = text => text.replace("× ", "");
-
-async function getJSON(url){
-  const reply = await fetch(url);
-  if(!reply.ok) throw new Error("iNaturalist error " + reply.status);
-  return reply.json();
-}
-
-// Returns every usable photo we can find for one species.
-async function findPhotos(sciName){
-  const search = await getJSON(API + "?per_page=30&q=" + encodeURIComponent(clean(sciName)));
-  // Exact matches only: guessing the top result could show the wrong plant.
-  const taxon = search.results.find(t => [t.name, t.matched_term].some(n => n && clean(n) === clean(sciName)));
-  if(!taxon) return [];
-  const detail = await getJSON(API + "/" + taxon.id);
-  const photos = detail.results[0].taxon_photos.map(t => t.photo).filter(usable);
-  if(photos.length < 4){
-    // Top up with community-confirmed ("research grade") sightings.
-    const seen = await getJSON("https://api.inaturalist.org/v1/observations?quality_grade=research&photo_license=cc0,cc-by,cc-by-nc&order_by=votes&per_page=12&taxon_id=" + taxon.id);
-    for(const o of seen.results){
-      const p = o.photos[0];
-      if(usable(p) && !photos.some(q => q.id === p.id))
-        photos.push({...p, medium_url: p.url.replace("square", "medium")});
-    }
-  }
-  return photos;
-}
-
-async function getPhotos(sciName){
-  return shuffle((await findPhotos(sciName)).slice(0, 8)).slice(0, 4);
-}
-
-// Review mode: see every photo the quiz can use and tap the bad ones.
-async function review(){
-  app.innerHTML = `<h2>Photo check</h2><p>Tap any wrong or unclear photo, then copy the list and send it back.</p><button>Copy list</button><p id="ids"></p>`;
-  const bad = new Set(), ids = app.querySelector("#ids");
-  app.querySelector("button").onclick = () => navigator.clipboard.writeText([...bad].join(", "));
-  for(const [name, sciName] of [...PLANTS, BONUS]){
-    const title = document.createElement("h2"), grid = document.createElement("div");
-    title.textContent = name; grid.className = "photos";
-    app.append(title, grid);
-    try {
-      const photos = (await findPhotos(sciName)).slice(0, 8);
-      if(photos.length < 2) title.textContent += " (not enough photos)";
-      for(const p of photos){
-        const img = new Image();
-        img.src = p.medium_url; img.alt = name;
-        img.onclick = () => {
-          bad.has(p.id) ? bad.delete(p.id) : bad.add(p.id);
-          img.style.opacity = bad.has(p.id) ? .2 : 1;
-          ids.textContent = [...bad].join(", ");
-        };
-        grid.append(img);
-      }
-    } catch(e){ title.textContent += " (failed to load: " + e.message + ")"; }
-    await new Promise(done => setTimeout(done, 1500)); // stay within iNaturalist's rate limit
-  }
-}
+// Hand-checked photos stored with the site: [file, credit].
+const PHOTOS = {"Red poppy": [["img/red-poppy/0.jpg", "Dietmar Rabich, CC BY-SA 4.0, Wikimedia Commons"], ["img/red-poppy/1.jpg", "Robert Flogaus-Faust, CC BY 4.0, Wikimedia Commons"], ["img/red-poppy/2.jpg", "(c) Andreas Rockstein, some rights reserved (CC BY-SA)"], ["img/red-poppy/3.jpg", "(c) Andreas Rockstein, some rights reserved (CC BY-SA)"]], "Amaryllis": [["img/amaryllis/0.jpg", "(c) Alvin Diamond, some rights reserved (CC BY-NC), uploaded by Alvin Diamond"], ["img/amaryllis/1.jpg", "(c) sachamau, some rights reserved (CC BY-NC)"], ["img/amaryllis/2.jpg", "(c) Luca Bove, some rights reserved (CC BY-NC-SA)"], ["img/amaryllis/3.jpg", "(c) andes2amazonexpeditions, some rights reserved (CC BY-NC), uploaded by andes2amazonexpeditions"]], "Azalea": [["img/azalea/0.jpg", "Prenn, CC BY-SA 3.0, Wikimedia Commons"], ["img/azalea/1.jpg", "YvoBentele, CC BY-SA 4.0, Wikimedia Commons"], ["img/azalea/2.jpg", "Krzysztof Ziarnek, Kenraiz, CC BY-SA 4.0, Wikimedia Commons"], ["img/azalea/3.jpg", "(c) Wai Shing, some rights reserved (CC BY-NC), uploaded by Wai Shing"]], "Daffodil": [["img/daffodil/0.jpg", "(c) Gilles San Martin, some rights reserved (CC BY-SA), uploaded by Gilles San Martin"], ["img/daffodil/1.jpg", "(c) wolff christiane, some rights reserved (CC BY-NC), uploaded by wolff christiane"], ["img/daffodil/2.jpg", "(c) james_r_dobson, some rights reserved (CC BY-NC)"]], "Bluebell": [["img/bluebell/0.jpg", "(c) stephengg, some rights reserved (CC BY-NC-ND)"], ["img/bluebell/1.jpg", "(c) Ian Hayhurst, some rights reserved (CC BY-NC-SA)"], ["img/bluebell/2.jpg", "(c) Patrick Mayon, some rights reserved (CC BY-NC)"], ["img/bluebell/3.jpg", "(c) Barbara Agnew, some rights reserved (CC BY-NC)"]], "Foxglove": [["img/foxglove/0.jpg", "Dominicus Johannes Bergsma, CC BY-SA 4.0, Wikimedia Commons"], ["img/foxglove/1.jpg", "Robert Flogaus-Faust, CC BY 4.0, Wikimedia Commons"], ["img/foxglove/2.jpg", "(c) nbasargin, some rights reserved (CC BY)"], ["img/foxglove/3.jpg", "(c) z7nikon, some rights reserved (CC BY-NC), uploaded by z7nikon"]], "Snowdrop": [["img/snowdrop/0.jpg", "(c) nvicens, some rights reserved (CC BY-NC), uploaded by nvicens"], ["img/snowdrop/1.jpg", "(c) adinie, some rights reserved (CC BY-NC), uploaded by adinie"], ["img/snowdrop/2.jpg", "(c) Valentin Hamon, some rights reserved (CC BY-NC), uploaded by Valentin Hamon"], ["img/snowdrop/3.jpg", "(c) Link Davis, some rights reserved (CC BY-NC), uploaded by Link Davis"]], "Oxeye daisy": [["img/oxeye-daisy/0.jpg", "(c) Radd Icenoggle, some rights reserved (CC BY-NC)"], ["img/oxeye-daisy/1.jpg", "(c) profjevans, some rights reserved (CC BY-NC)"], ["img/oxeye-daisy/2.jpg", "(c) Peter Jessen, some rights reserved (CC BY-NC)"], ["img/oxeye-daisy/3.jpg", "(c) edieflan, some rights reserved (CC BY-NC)"]], "Sunflower": [["img/sunflower/0.jpg", "Steffen Bauer SaatPilot, CC BY 4.0, Wikimedia Commons"], ["img/sunflower/1.jpg", "Wilfredo Rodríguez (Wilfredor), CC0, Wikimedia Commons"], ["img/sunflower/2.jpg", "böhringer friedrich, CC BY-SA 2.5, Wikimedia Commons"], ["img/sunflower/3.jpg", "George Chernilevsky, CC BY 4.0, Wikimedia Commons"]], "Primrose": [["img/primrose/0.jpg", "(c) James Gaither, some rights reserved (CC BY-NC-ND)"], ["img/primrose/1.jpg", "Robert Flogaus-Faust, CC BY 4.0, Wikimedia Commons"], ["img/primrose/2.jpg", "mattbuck (category), CC BY-SA 3.0, Wikimedia Commons"], ["img/primrose/3.jpg", "Alexandra Kaganova, CC BY 4.0, Wikimedia Commons"]], "Lavender": [["img/lavender/0.jpg", "(c) Андрей Радыгин, some rights reserved (CC BY-NC)"], ["img/lavender/1.jpg", "(c) andrea_gamez4, some rights reserved (CC BY-NC)"], ["img/lavender/2.jpg", "(c) libble, some rights reserved (CC BY-NC)"], ["img/lavender/3.jpg", "(c) sumitgoyal01, some rights reserved (CC BY-NC)"]], "Cornflower": [["img/cornflower/0.jpg", "(c) Kai-Philipp Schablewski, some rights reserved (CC BY-NC), uploaded by Kai-Philipp Schablewski"], ["img/cornflower/1.jpg", "(c) Valentin Hamon, some rights reserved (CC BY-NC), uploaded by Valentin Hamon"], ["img/cornflower/2.jpg", "(c) Yaman Omran, some rights reserved (CC BY-NC), uploaded by Yaman Omran"], ["img/cornflower/3.jpg", "(c) Antoine Guilbaud, some rights reserved (CC BY-NC), uploaded by Antoine Guilbaud"]], "English elm": [["img/english-elm/0.jpg", "Ptelea at English Wikipedia, Public domain, Wikimedia Commons"], ["img/english-elm/1.jpg", "Rosser1954, CC BY-SA 4.0, Wikimedia Commons"], ["img/english-elm/2.jpg", "(c) Eleftherios Katsillis, some rights reserved (CC BY), uploaded by Eleftherios Katsillis"]], "Maple": [["img/maple/0.jpg", "Bruce Marlin, CC BY-SA 2.5, Wikimedia Commons"], ["img/maple/1.jpg", "(c) Ed Hass, some rights reserved (CC BY-NC-ND), uploaded by Ed Hass"], ["img/maple/2.jpg", "(c) Susan Elliott, some rights reserved (CC BY-NC), uploaded by Susan Elliott"], ["img/maple/3.jpg", "(c) rsoren, some rights reserved (CC BY-NC)"]], "English oak": [["img/english-oak/0.jpg", "(c) Jakob Fahr, some rights reserved (CC BY-NC), uploaded by Jakob Fahr"], ["img/english-oak/1.jpg", "(c) Felix Riegel, some rights reserved (CC BY-NC), uploaded by Felix Riegel"], ["img/english-oak/2.jpg", "(c) Karen Andrea Boehme, some rights reserved (CC BY-NC), uploaded by Karen Andrea Boehme"], ["img/english-oak/3.jpg", "(c) Veronica Jendrick, some rights reserved (CC BY), uploaded by Veronica Jendrick"]], "Ash": [["img/ash/0.jpg", "(c) nicky-by-nature, some rights reserved (CC BY-NC)"], ["img/ash/1.jpg", "(c) rothleyschool, some rights reserved (CC BY-NC)"], ["img/ash/2.jpg", "(c) Guglielmo Vacirca, some rights reserved (CC BY-NC), uploaded by Guglielmo Vacirca"]], "Silver birch": [["img/silver-birch/0.jpg", "Jim Champion, CC BY-SA 2.0, Wikimedia Commons"], ["img/silver-birch/1.jpg", "(c) Paul Abell, some rights reserved (CC BY-NC), uploaded by Paul Abell"], ["img/silver-birch/2.jpg", "(c) Полина Яковлевна Нехаева (Лихачева), some rights reserved (CC BY-NC), uploaded by Полина Яковлевна Нехаева (Лихачева)"]], "Beech": [["img/beech/0.jpg", "(c) Jakob Fahr, some rights reserved (CC BY-NC), uploaded by Jakob Fahr"], ["img/beech/1.jpg", "(c) sabine-g, some rights reserved (CC BY-NC)"], ["img/beech/2.jpg", "(c) Li Jianong, some rights reserved (CC BY-NC), uploaded by Li Jianong"], ["img/beech/3.jpg", "Jean-Pol GRANDMONT, CC BY 3.0, Wikimedia Commons"]], "Horse chestnut": [["img/horse-chestnut/0.jpg", "(c) Valeria Pismerova, some rights reserved (CC BY-NC), uploaded by Valeria Pismerova"], ["img/horse-chestnut/1.jpg", "(c) Vilma Bharatan, some rights reserved (CC BY-NC-ND)"], ["img/horse-chestnut/2.jpg", "(c) Jamie Spence, some rights reserved (CC BY-NC), uploaded by Jamie Spence"]], "Weeping willow": [["img/weeping-willow/0.jpg", "(c) Carlos Eduardo Simental Crespo, some rights reserved (CC BY-NC), uploaded by Carlos Eduardo Simental Crespo"], ["img/weeping-willow/1.jpg", "(c) Sandra Falanga, some rights reserved (CC BY-NC), uploaded by Sandra Falanga"], ["img/weeping-willow/2.jpg", "(c) eagleloft, some rights reserved (CC BY-NC), uploaded by eagleloft"], ["img/weeping-willow/3.jpg", "(c) Sandra Falanga, some rights reserved (CC BY-NC), uploaded by Sandra Falanga"]], "Yew": [["img/yew/0.jpg", "(c) Jonathan Tyler, some rights reserved (CC BY-NC-SA)"], ["img/yew/1.jpg", "(c) Douglas Goldman, some rights reserved (CC BY-SA), uploaded by Douglas Goldman"], ["img/yew/2.jpg", "(c) Miguel A. Casado, some rights reserved (CC BY-NC), uploaded by Miguel A. Casado"], ["img/yew/3.jpg", "(c) jaimebraschi, some rights reserved (CC BY-NC), uploaded by jaimebraschi"]], "Holly": [["img/holly/0.jpg", "(c) Joan Septembre, some rights reserved (CC BY-NC), uploaded by Joan Septembre"], ["img/holly/1.jpg", "(c) mjdrumond, some rights reserved (CC BY-NC)"], ["img/holly/2.jpg", "(c) John Martin, some rights reserved (CC BY-NC-ND), uploaded by John Martin"], ["img/holly/3.jpg", "(c) John Martin, some rights reserved (CC BY-NC-ND), uploaded by John Martin"]], "Rowan": [["img/rowan/0.jpg", "Юрий Д.К., CC BY 4.0, Wikimedia Commons"], ["img/rowan/1.jpg", "(c) Hans Kylberg, some rights reserved (CC BY)"], ["img/rowan/2.jpg", "(c) Taylor, some rights reserved (CC BY-NC), uploaded by Taylor"], ["img/rowan/3.jpg", "Luis Miguel Bugallo Sánchez, CC BY-SA 4.0, Wikimedia Commons"]], "Ginkgo": [["img/ginkgo/0.jpg", "(c) Sylvain Morin, some rights reserved (CC BY-NC), uploaded by Sylvain Morin"], ["img/ginkgo/1.jpg", "(c) 鐦鍆錒/锎钔锕（Man Hoimoon）, some rights reserved (CC BY-NC), uploaded by 鐦鍆錒/锎钔锕（Man Hoimoon）"], ["img/ginkgo/2.jpg", "(c) yuu kii, some rights reserved (CC BY-NC), uploaded by yuu kii"], ["img/ginkgo/3.jpg", "(c) shimohuri, some rights reserved (CC BY-NC)"]], "Scots pine": [["img/scots-pine/0.jpg", "(c) vyatka, some rights reserved (CC BY-NC), uploaded by vyatka"], ["img/scots-pine/1.jpg", "(c) anemoneprojectors (no internet at the moment), some rights reserved (CC BY-SA)"], ["img/scots-pine/2.jpg", "(c) june, some rights reserved (CC BY-NC), uploaded by june"], ["img/scots-pine/3.jpg", "(c) Patrick Cox, some rights reserved (CC BY), uploaded by Patrick Cox"]], "London plane": [["img/london-plane/0.jpg", "(c) Fred Losi, some rights reserved (CC BY-NC-SA), uploaded by Fred Losi"], ["img/london-plane/1.jpg", "(c) Jason Holder, some rights reserved (CC BY-NC), uploaded by Jason Holder"], ["img/london-plane/2.jpg", "(c) Andrea Mologni, some rights reserved (CC BY-SA), uploaded by Andrea Mologni"], ["img/london-plane/3.jpg", "(c) Ron Vanderhoff, some rights reserved (CC BY-NC), uploaded by Ron Vanderhoff"]], "Stinging nettle": [["img/stinging-nettle/0.jpg", "(c) Mike Lusk, some rights reserved (CC BY-NC), uploaded by Mike Lusk"], ["img/stinging-nettle/1.jpg", "(c) V.S. Volkotrub, some rights reserved (CC BY-NC), uploaded by V.S. Volkotrub"], ["img/stinging-nettle/2.jpg", "(c) Ольга Курякова, some rights reserved (CC BY-NC), uploaded by Ольга Курякова"], ["img/stinging-nettle/3.jpg", "(c) Rob Curtis, some rights reserved (CC BY-NC-SA), uploaded by Rob Curtis"]], "Bracken": [["img/bracken/0.jpg", "(c) c michael hogan, some rights reserved (CC BY-NC-SA), uploaded by c michael hogan"], ["img/bracken/1.jpg", "(c) Ken Potter, some rights reserved (CC BY-NC), uploaded by Ken Potter"], ["img/bracken/2.jpg", "(c) Timothy McNitt, some rights reserved (CC BY), uploaded by Timothy McNitt"], ["img/bracken/3.jpg", "Suntooooth, CC BY-SA 4.0, Wikimedia Commons"]], "Ivy": [["img/ivy/0.jpg", "Hladac, CC BY-SA 4.0, Wikimedia Commons"], ["img/ivy/1.jpg", "Godson, Public domain, Wikimedia Commons"], ["img/ivy/2.jpg", "Hladac, CC BY-SA 4.0, Wikimedia Commons"], ["img/ivy/3.jpg", "Dominicus Johannes Bergsma, CC BY-SA 3.0, Wikimedia Commons"]], "Bramble": [["img/bramble/0.jpg", "(c) DM, some rights reserved (CC BY-ND)"], ["img/bramble/1.jpg", "(c) Nature Ali, some rights reserved (CC BY-NC-ND), uploaded by Nature Ali"], ["img/bramble/2.jpg", "(c) jirau, some rights reserved (CC BY-SA)"], ["img/bramble/3.jpg", "(c) Rick Gray, some rights reserved (CC BY-NC), uploaded by Rick Gray"]], "Cow parsley": [["img/cow-parsley/0.jpg", "(c) elizabethompson, some rights reserved (CC BY-NC)"], ["img/cow-parsley/1.jpg", "(c) Lukáš Blecha, some rights reserved (CC BY-NC), uploaded by Lukáš Blecha"], ["img/cow-parsley/2.jpg", "(c) Leonard Rüdenberg, some rights reserved (CC BY-NC), uploaded by Leonard Rüdenberg"], ["img/cow-parsley/3.jpg", "(c) Radio Tonreg, some rights reserved (CC BY)"]], "Giant hogweed": [["img/giant-hogweed/0.jpg", "(c) F. Bemmerlein-Lux, some rights reserved (CC BY), uploaded by F. Bemmerlein-Lux"], ["img/giant-hogweed/1.jpg", "(c) Felix Riegel, some rights reserved (CC BY-NC), uploaded by Felix Riegel"], ["img/giant-hogweed/2.jpg", "anastasiiamerkulova, CC BY 4.0, Wikimedia Commons"], ["img/giant-hogweed/3.jpg", "Michel Langeveld, CC BY-SA 4.0, Wikimedia Commons"]], "Magic mushroom (liberty cap)": [["img/magic-mushroom-liberty-cap/0.jpg", "Alan Rockefeller, CC BY-SA 3.0, Wikimedia Commons"], ["img/magic-mushroom-liberty-cap/1.jpg", "Arp, CC BY-SA 3.0, Wikimedia Commons"], ["img/magic-mushroom-liberty-cap/2.jpg", "Lukas from London, England, CC BY-SA 2.0, Wikimedia Commons"], ["img/magic-mushroom-liberty-cap/3.jpg", "Dohduhdah, Public domain, Wikimedia Commons"]]};
 
 function start(length){
   deck = shuffle(PLANTS).slice(0, length).concat([BONUS]);
@@ -152,21 +91,10 @@ function start(length){
   ask();
 }
 
-async function ask(){
-  const [name, sciName, type] = deck[index];
+function ask(){
+  const [name, , type] = deck[index];
   const isBonus = deck[index] === BONUS;
-  app.innerHTML = "<p>Finding photos…</p>";
-  let photos;
-  try { photos = await getPhotos(sciName); }
-  catch(e){
-    app.innerHTML = `<p>Photos didn't load.</p><p><small>${e.message} (opened from: ${location.protocol}//${location.host})</small></p><button>Try again</button>`;
-    app.querySelector("button").onclick = ask;
-    return;
-  }
-  if(photos.length < 2){ // Drop this question and move straight on.
-    deck.splice(index, 1);
-    return index < deck.length ? ask() : finish();
-  }
+  const photos = shuffle(PHOTOS[name]);
   const pool = type === "fungus" ? FUNGI : PLANTS.filter(p => p[2] === type && p[0] !== name).map(p => p[0]);
   const options = shuffle([name, ...shuffle(pool).slice(0, 3)]);
 
@@ -175,10 +103,10 @@ async function ask(){
   for(const p of photos){
     const fig = document.createElement("figure");
     const img = new Image();
-    img.src = p.medium_url;
+    img.src = p[0];
     img.alt = "Mystery specimen";
     const cap = document.createElement("figcaption");
-    cap.textContent = p.attribution;
+    cap.textContent = p[1];
     cap.hidden = true;
     fig.append(img, cap);
     app.querySelector(".photos").append(fig);
@@ -238,7 +166,7 @@ function home(){
     app.querySelector(".options").append(b);
   }
 }
-location.search === "?review" ? review() : home();
+home();
 </script>
 </body>
 </html>
