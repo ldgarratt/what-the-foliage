@@ -171,6 +171,37 @@ function finish(){
   app.querySelector("button").onclick = home;
 }
 
+// Flash cards: cards you didn't know go to the back of the pile until you do.
+function flash(pile){
+  if(!pile.length){
+    app.innerHTML = "<h2>Deck cleared. You're tree-mendous.</h2><button>Home</button>";
+    app.querySelector("button").onclick = home;
+    return;
+  }
+  const [card, ...rest] = pile;
+  const name = card[0];
+  app.innerHTML = `<p>${pile.length} left</p><div class="photos"></div><div class="options"><button id="show">Show answer</button><button id="quit">Home</button></div>`;
+  for(const [file, credit] of PHOTOS[name]){
+    const fig = document.createElement("figure"), img = new Image(), cap = document.createElement("figcaption");
+    img.src = file; img.alt = "Mystery specimen";
+    cap.textContent = credit; cap.hidden = true; // shown with the answer
+    fig.append(img, cap);
+    app.querySelector(".photos").append(fig);
+  }
+  app.querySelector("#quit").onclick = home;
+  app.querySelector("#show").onclick = () => {
+    app.querySelectorAll("figcaption").forEach(c => c.hidden = false);
+    const box = app.querySelector(".options");
+    box.innerHTML = `<h2></h2><p></p><button class="right">I knew it</button><button class="wrong">Show me again later</button><button>Home</button>`;
+    box.querySelector("h2").textContent = name;
+    box.querySelector("p").textContent = TIPS[name];
+    const [knew, again, quit] = box.querySelectorAll("button");
+    knew.onclick = () => { flash(rest); scrollTo(0, 0); };
+    again.onclick = () => { flash([...rest, card]); scrollTo(0, 0); };
+    quit.onclick = home;
+  };
+}
+
 function home(){
   app.innerHTML = `<h1>What the foliage?</h1><p>Name the plant from the photos. How long can you last in the undergrowth?</p><div class="options"></div>`;
   for(const [label, length] of [["Quick sprout: 10 questions",10],["Full bloom: 20 questions",20],[`The whole forest: ${PLANTS.length} questions`,PLANTS.length]]){
@@ -179,6 +210,10 @@ function home(){
     b.onclick = () => start(length);
     app.querySelector(".options").append(b);
   }
+  const cards = document.createElement("button");
+  cards.textContent = "Flash cards: learn them all";
+  cards.onclick = () => flash(shuffle([...PLANTS, BONUS]));
+  app.querySelector(".options").append(cards);
 }
 home();
 </script>
