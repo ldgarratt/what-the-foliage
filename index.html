@@ -110,7 +110,7 @@ function ask(){
   const options = shuffle([name, ...shuffle(pool).slice(0, 3)]);
 
   app.innerHTML = `<h2>${isBonus ? "Bonus round" : `Question ${index + 1} of ${deck.length - 1}`}</h2>
-    <div class="photos"></div><div class="options"></div>`;
+    <div class="photos"></div><div class="options"></div><button id="home">Home</button> `;
   for(const p of photos){
     const fig = document.createElement("figure");
     const img = new Image();
@@ -122,6 +122,7 @@ function ask(){
     fig.append(img, cap);
     app.querySelector(".photos").append(fig);
   }
+  app.querySelector("#home").onclick = home;
   const box = app.querySelector(".options");
   for(const option of options){
     const b = document.createElement("button");
